@@ -1,5 +1,6 @@
-package com.bank.digital_bank.entity;
+package com.bank.digital_bank.account;
 
+import com.bank.digital_bank.user.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -8,42 +9,36 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
-import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
-import lombok.Data;
-import lombok.EqualsAndHashCode;
-import lombok.ToString;
+import lombok.Getter;
+import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.List;
 
+/**
+ * 银行账户，对应数据库 t_account。
+ */
+@Getter
+@Setter
 @Entity
-@Table(name = "accounts")
-@Data
+@Table(name = "t_account")
 public class Account {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(name = "account_no", nullable = false, unique = true, length = 32)
     private String accountNo;
 
-    @Column(nullable = false, precision = 19, scale = 2)
+    @Column(nullable = false, precision = 18, scale = 2)
     private BigDecimal balance = BigDecimal.ZERO;
 
+    /** 0 正常，1 冻结 */
     @Column(nullable = false)
-    private String status;
+    private Integer status = 0;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
-    @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private User user;
-
-    @OneToMany(mappedBy = "account")
-    @ToString.Exclude
-    @EqualsAndHashCode.Exclude
-    private List<Transaction> transactions = new ArrayList<>();
 }

@@ -1,22 +1,26 @@
-package com.bank.digital_bank.repository;
+package com.bank.digital_bank.account;
 
-import com.bank.digital_bank.entity.Account;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface AccountRepository extends JpaRepository<Account, Long> {
 
+    List<Account> findByUserIdOrderByIdAsc(Long userId);
+
+    Optional<Account> findByAccountNo(String accountNo);
+
+    boolean existsByAccountNo(String accountNo);
+
     /**
-     * 以悲观写锁读取账户，防止并发资金操作基于旧余额更新。
-     * 锁会在调用方的事务提交或回滚时释放。
-     * 返回 Optional 以便调用方显式处理账户不存在的情况。
+     * 悲观写锁：同一个账户同一时间只允许一个资金操作，避免并发超扣。
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select account from Account account where account.id = :accountId")
+    @Query("select a from Account a where a.id = :accountId")
     Optional<Account> findByIdForUpdate(@Param("accountId") Long accountId);
 }

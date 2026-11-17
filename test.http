@@ -1,8 +1,167 @@
-### 测试存款接口
-POST http://localhost:8081/api/account/deposit
-Content-Type: application/json
+### 数字银行接口调试
+### 使用说明：
+### 1. 先启动后端（默认 8081 端口）
+### 2. 在 IntelliJ IDEA 中按顺序点击每个请求左侧的运行按钮
+### 3. 登录请求会自动把 token 保存到变量里，后面的请求直接使用
+### 4. VS Code 的 REST Client 也支持类似写法，但响应脚本语法略有不同
+
+@baseUrl = http://localhost:8081
+@contentType = application/json
+
+### 1. 客户登录（demo / Bank@2026）
+# @name login
+POST {{baseUrl}}/api/auth/login
+Content-Type: {{contentType}}
 
 {
-  "accountId": 1,
+  "username": "demo",
+  "password": "Bank@2026"
+}
+
+> {%
+    client.global.set("token", response.body.data.token);
+    client.test("登录成功", function () {
+        client.assert(response.status === 200, "状态码应为 200");
+        client.assert(response.body.data.token != null, "应返回 token");
+    });
+%}
+
+### 2. 查询当前登录用户
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{token}}
+
+### 3. 查询我的账户（同时把第一个账户 ID 存到 accountId）
+# @name myAccounts
+GET {{baseUrl}}/api/accounts/my
+Authorization: Bearer {{token}}
+
+> {%
+    client.global.set("accountId", response.body.data[0].id);
+%}
+
+### 4. 开户（会多创建一个账户，可选）
+POST {{baseUrl}}/api/accounts/open
+Authorization: Bearer {{token}}
+
+### 5. 存款 100 元
+POST {{baseUrl}}/api/transactions/deposit
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "accountId": {{accountId}},
   "amount": 100.00
 }
+
+### 6. 取款 30 元
+POST {{baseUrl}}/api/transactions/withdraw
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "accountId": {{accountId}},
+  "amount": 30.00
+}
+
+### 7. 注册一个收款用户（如果已存在会返回 409，不影响后续）
+POST {{baseUrl}}/api/auth/register
+Content-Type: {{contentType}}
+
+{
+  "username": "tester",
+  "password": "Test@123",
+  "realName": "测试用户"
+}
+
+### 8. 收款用户登录
+# @name testerLogin
+POST {{baseUrl}}/api/auth/login
+Content-Type: {{contentType}}
+
+{
+  "username": "tester",
+  "password": "Test@123"
+}
+
+> {%
+    client.global.set("testerToken", response.body.data.token);
+%}
+
+### 9. 收款用户开户，并保存账户 ID 到 toAccountId
+# @name testerOpen
+POST {{baseUrl}}/api/accounts/open
+Authorization: Bearer {{testerToken}}
+
+> {%
+    client.global.set("toAccountId", response.body.data.id);
+%}
+
+### 10. 转账 200 元（正常）
+POST {{baseUrl}}/api/transactions/transfer
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "fromAccountId": {{accountId}},
+  "toAccountId": {{toAccountId}},
+  "amount": 200.00
+}
+
+### 11. 转账 6000 元（应被风控拦截，返回 400）
+POST {{baseUrl}}/api/transactions/transfer
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "fromAccountId": {{accountId}},
+  "toAccountId": {{toAccountId}},
+  "amount": 6000.00
+}
+
+### 12. 查询流水（第 1 页，每页 10 条）
+GET {{baseUrl}}/api/transactions?accountId={{accountId}}&page=1&size=10
+Authorization: Bearer {{token}}
+
+### 13. 管理员登录（admin / Admin@2026）
+# @name adminLogin
+POST {{baseUrl}}/api/auth/login
+Content-Type: {{contentType}}
+
+{
+  "username": "admin",
+  "password": "Admin@2026"
+}
+
+> {%
+    client.global.set("adminToken", response.body.data.token);
+%}
+
+### 14. 管理员查看全部账户
+GET {{baseUrl}}/api/admin/accounts
+Authorization: Bearer {{adminToken}}
+
+### 15. 冻结收款账户
+POST {{baseUrl}}/api/admin/accounts/{{toAccountId}}/freeze
+Authorization: Bearer {{adminToken}}
+
+### 16. 向冻结账户转账（应失败，返回 400）
+POST {{baseUrl}}/api/transactions/transfer
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "fromAccountId": {{accountId}},
+  "toAccountId": {{toAccountId}},
+  "amount": 50.00
+}
+
+### 17. 解冻收款账户
+POST {{baseUrl}}/api/admin/accounts/{{toAccountId}}/unfreeze
+Authorization: Bearer {{adminToken}}
+
+### 18. 普通用户访问管理员接口（应返回 403）
+GET {{baseUrl}}/api/admin/accounts
+Authorization: Bearer {{token}}
+
+### 19. 不带 Token 访问（应返回 401）
+GET {{baseUrl}}/api/accounts/my

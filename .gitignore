@@ -5,3 +5,11 @@
 **/dist/
 test-results/
 .DS_Store
+# 本机数据库密码等私有配置
+backend/digital-bank/application-local.properties
+
+# demo profile 生成的 H2 数据库文件
+backend/digital-bank/data/
+
+# 数据库客户端临时文件
+*.session.sql
