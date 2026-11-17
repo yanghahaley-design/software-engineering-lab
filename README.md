@@ -196,3 +196,7 @@ python -m http.server 8090
 - UML 图目前只有设计文档中的图片，没有 `.puml` / `.drawio` 源文件。
 
 更完整的检查结果见 [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md)。
+
+推送到 `master` 分支后，`.github/workflows/frontend-ci.yml` 会执行前端语法检查、静态演示数据测试，并在 Actions 中生成可直接下载的 `digital-bank-frontend` 构件。
+
+私有仓库首次启用 GitHub Pages 需要仓库管理员权限。管理员在仓库 **Settings → Pages** 中将发布源设置为 **GitHub Actions** 后，手动运行 `Deploy frontend to GitHub Pages` 工作流即可发布。
