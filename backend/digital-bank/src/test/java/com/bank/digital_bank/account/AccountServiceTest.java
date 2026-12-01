@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -173,5 +174,22 @@ class AccountServiceTest {
         // 按交易时间倒序，后发生的 WITHDRAW 应该排在第一条
         assertEquals("WITHDRAW", result.records().get(0).type());
         assertEquals("DEPOSIT", result.records().get(1).type());
+    }
+
+    @Test
+    void freezeShouldRecordReasonAndUnfreezeShouldClearIt() {
+        AccountVO frozen = accountService.freeze(accountId, "可疑大额转账");
+        assertEquals("冻结", frozen.statusText());
+        assertEquals("可疑大额转账", frozen.freezeReason());
+
+        AccountVO unfrozen = accountService.unfreeze(accountId);
+        assertEquals("正常", unfrozen.statusText());
+        assertNull(unfrozen.freezeReason());
+    }
+
+    @Test
+    void freezeWithoutReasonShouldUseDefaultText() {
+        AccountVO frozen = accountService.freeze(accountId);
+        assertEquals("管理员冻结", frozen.freezeReason());
     }
 }
