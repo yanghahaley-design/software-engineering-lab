@@ -43,7 +43,7 @@ cd backend/digital-bank
 cmd /c "mysql -u root -p --default-character-set=utf8mb4 < backend\init.sql"
 ```
 
-脚本会创建 `digital_bank` 数据库，以及 `t_user`、`t_account`、`t_transaction` 三张表。
+脚本会创建 `digital_bank` 数据库，以及 `t_user`、`t_account`、`t_transaction` 三张业务表和 `t_idempotency` 幂等表。表结构与 JPA 实体一一对应，改字段时请同步维护 `backend/init.sql`。
 
 ### 3.2 配置数据库密码
 
@@ -62,7 +62,9 @@ $env:DB_USERNAME = "root"
 $env:DB_PASSWORD = "你的MySQL密码"
 ```
 
-`application.properties` 中的默认值是 `root / 123456`，只适合本地课程演示。
+`application.properties` 中 `spring.datasource.password` 的默认值**为空**，不提供任何默认口令；
+本地开发请使用 `dev` profile（`application-dev.properties` 内含 `123456`，仅限本机课程演示），
+或者用上面的环境变量 / `application-local.properties` 注入。生产环境必须显式提供 `DB_PASSWORD`。
 
 ### 3.3 启动
 
@@ -174,9 +176,15 @@ demo 模式同一时间只能有一个进程使用数据库文件。关闭之前
 
 ## 8. 安全说明
 
-课程项目为了演示方便，保留了两个默认账号和默认 JWT 密钥。正式环境应：
+演示账号与本地默认密钥只在 `dev`、`demo` 两个 profile 下生效：
 
-1. 删除或修改 `DataInitializer` 中的默认账号。
-2. 通过环境变量 `JWT_SECRET` 设置随机密钥。
+- `app.seed.enabled` 默认 `false`，生产环境不会写入 admin / demo；
+- `JWT_SECRET` 默认空，缺失时启动会生成临时随机密钥并打印 WARN（重启后旧 token 全部失效）；
+- 数据库口令默认空，必须注入。
+
+正式环境应：
+
+1. 不启用 `dev` / `demo` profile，或在 `dev` 中修改 `DataInitializer` 的演示账号。
+2. 通过环境变量 `JWT_SECRET` 设置至少 32 字节的随机密钥。
 3. 不要把 `application-local.properties`、数据库密码提交到 GitHub。
 4. 使用 HTTPS，避免 Token 在明文 HTTP 中传输。

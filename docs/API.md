@@ -29,14 +29,24 @@
 | code | 含义 |
 | --- | --- |
 | 200 | 成功 |
-| 400 | 参数错误、余额不足、触发风控、账户已冻结 |
+| 400 | 参数错误、金额格式不合法、余额不足、触发风控、账户已冻结 |
 | 401 | 未登录、Token 无效或已过期、用户名或密码错误 |
 | 403 | 没有权限（例如普通用户调用管理员接口、操作他人账户） |
-| 404 | 用户或账户不存在 |
-| 409 | 用户名已存在 |
+| 404 | 用户或账户不存在、接口路径不存在 |
+| 405 | 请求方法不支持（例如用 GET 调用只支持 POST 的接口） |
+| 409 | 用户名已存在、同一 requestId 的请求正在处理中 |
 | 500 | 服务器内部错误 |
 
 除 `/api/auth/**` 外，所有 `/api/**` 接口都需要携带 Token。
+
+### 1.3 金额与幂等约定
+
+- 金额 `amount`：必须大于 0，**最多两位小数**（`@Digits(integer=16, fraction=2)`）。
+  传 `100.005` 会返回 `400 金额最多保留两位小数`，而不是被数据库静默四舍五入，
+  从根上避免“接口返回值和库内余额不一致”的账实不符。
+- 幂等键 `requestId`：存款、取款、转账都可带（最长 64 位，建议用前端生成的 UUID）。
+  同一个用户 + 同一个 `requestId` 重复提交时，后端直接**回放上次成功的响应**，不会重复入账；
+  两个请求几乎同时到达时，后到的那个返回 `409 该请求正在处理中，请勿重复提交`。
 
 ---
 
@@ -51,16 +61,19 @@
 ```json
 {
   "username": "zhangsan",
-  "password": "123456",
+  "password": "Student@2026",
   "realName": "张三"
 }
 ```
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| username | string | 是 | 3~20 位 |
-| password | string | 是 | 6~30 位，后端用 BCrypt 加密保存 |
+| username | string | 是 | 3~20 位，只能是字母、数字、下划线 |
+| password | string | 是 | 8~30 位，且必须同时包含字母和数字，后端用 BCrypt 加密保存 |
 | realName | string | 是 | 真实姓名 |
+
+失败示例：用户名重复返回 `409`，`message` 为“用户名已存在”；
+密码不符合规则返回 `400`，`message` 为“密码需 8-30 位，且同时包含字母和数字”。
 
 成功返回：
 
@@ -154,7 +167,8 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
     "status": 0,
     "statusText": "正常",
     "userId": 2,
-    "ownerUsername": "demo"
+    "ownerUsername": "demo",
+    "freezeReason": null
   }
 }
 ```
@@ -185,6 +199,14 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
 
 仅管理员可调用。冻结后该账户不能存款、取款、转出或转入。
 
+冻结接口可以带一个可选的请求体，把冻结原因写进 `t_account.freeze_reason`，方便事后追溯：
+
+```json
+{
+  "reason": "可疑大额转账"
+}
+```
+
 ```json
 {
   "code": 200,
@@ -196,7 +218,8 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
     "status": 1,
     "statusText": "冻结",
     "userId": 3,
-    "ownerUsername": "tester"
+    "ownerUsername": "tester",
+    "freezeReason": "可疑大额转账"
   }
 }
 ```
@@ -212,14 +235,16 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
 ```json
 {
   "accountId": 1,
-  "amount": 100.00
+  "amount": 100.00,
+  "requestId": "b1f6c0d2-8f0e-4a1f-9c11-6a7b2d3e4f50"
 }
 ```
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| accountId | number | 是 | 账户 ID |
-| amount | number | 是 | 大于等于 0.01 |
+| accountId | number | 是 | 账户 ID，必须是自己的账户 |
+| amount | number | 是 | 大于等于 0.01，最多两位小数 |
+| requestId | string | 否 | 幂等键，最长 64 位；同用户重复提交同一 requestId 只入账一次 |
 
 成功返回：
 
@@ -262,16 +287,21 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
 ```json
 {
   "fromAccountId": 1,
-  "toAccountId": 2,
-  "amount": 200.00
+  "toAccountNo": "6222928607332554",
+  "amount": 200.00,
+  "requestId": "9d2c1a44-3e5f-4b6a-8c7d-0e1f2a3b4c5d",
+  "remark": "六月房租"
 }
 ```
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | fromAccountId | number | 是 | 转出账户，必须是自己的账户 |
-| toAccountId | number | 是 | 转入账户，不能和转出账户相同 |
-| amount | number | 是 | 大于 0，单笔不超过 5000 |
+| toAccountNo | string | 二选一 | 收款账号（16~32 位），**优先使用**；真实场景用户只知道对方卡号 |
+| toAccountId | number | 二选一 | 收款账户 ID，兼容旧调用；两个都不传返回 400 |
+| amount | number | 是 | 大于 0，最多两位小数，单笔不超过 5000 |
+| requestId | string | 否 | 幂等键，重复提交只转账一次 |
+| remark | string | 否 | 备注，最长 100 位，会拼进流水备注 |
 
 成功返回：
 
@@ -303,9 +333,9 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
 
 | 参数 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| accountId | 是 | - | 账户 ID，只能查自己的账户 |
-| page | 否 | 1 | 页码，从 1 开始 |
-| size | 否 | 10 | 每页条数，最大 50 |
+| accountId | 是 | - | 账户 ID；普通用户只能查自己的账户，管理员可查任意账户 |
+| page | 否 | 1 | 页码，从 1 开始（小于 1 按 1 处理） |
+| size | 否 | 10 | 每页条数，最大 50（超过按 50 处理） |
 
 ```json
 {
@@ -335,9 +365,27 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
 
 ## 5. 快速验证
 
-可以直接用仓库根目录的 `test.http`（IntelliJ IDEA / VS Code REST Client）按顺序执行，也可以使用 Swagger 页面。演示账号：
+可以直接用仓库根目录的 `test.http`（IntelliJ IDEA / VS Code REST Client）按顺序执行，也可以使用 Swagger 页面。演示账号（只在 `dev`、`demo` profile 下由 `DataInitializer` 写入）：
 
 | 账号 | 密码 | 角色 |
 | --- | --- | --- |
 | demo | Bank@2026 | USER |
 | admin | Admin@2026 | ADMIN |
+
+启动方式：
+
+```bash
+# 演示环境（H2 文件数据库，无需装 MySQL）
+cd backend/digital-bank && ./mvnw spring-boot:run -Dspring-boot.run.profiles=demo
+
+# 本地开发（MySQL，口令等默认值见 application-dev.properties）
+cd backend/digital-bank && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+
+# 生产/答辩：不启用 dev/demo，必须显式提供环境变量
+DB_USERNAME=root DB_PASSWORD=*** JWT_SECRET=至少32字符的随机串 java -jar digital-bank.jar
+```
+
+生产环境**不再有写死的数据库口令和 JWT 密钥**：`application.properties` 里 `DB_PASSWORD` 默认空、
+`JWT_SECRET` 默认空（为空时启动生成临时随机密钥并打 WARN），`app.seed.enabled` 默认 `false`，
+不会把演示账号带进正式环境。
+

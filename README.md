@@ -14,10 +14,10 @@
 | --- | --- | --- |
 | 用户 | 注册、登录、JWT 鉴权、查询当前用户 | 已完成 |
 | 账户 | 开户、我的账户、账户详情 | 已完成 |
-| 交易 | 存款、取款、转账、分页查询流水 | 已完成 |
-| 风控 | 单笔限额、单日累计限额、1 分钟频率限制 | 已完成 |
-| 管理员 | 查看全部账户、冻结 / 解冻账户 | 已完成 |
-| 公共 | 统一返回 `{code,message,data}`、全局异常处理 | 已完成 |
+| 交易 | 存款、取款、转账、分页查询流水；`requestId` 幂等防重复提交；金额最多两位小数校验 | 已完成 |
+| 风控 | 单笔限额 5000、单日累计转出限额 20000（仅统计转账转出）、1 分钟 5 笔频率限制 | 已完成 |
+| 管理员 | 查看全部账户、冻结 / 解冻账户（可记录冻结原因）、查询任意账户流水 | 已完成 |
+| 公共 | 统一返回 `{code,message,data}`、全局异常 400/401/403/404/405/500 映射、悲观锁防并发超扣 | 已完成 |
 
 ---
 
@@ -64,19 +64,24 @@ $env:DB_PASSWORD = "你的MySQL密码"
 
 # 3. 启动
 cd backend/digital-bank
-.\mvnw.cmd spring-boot:run
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
 ```
 
 数据库默认库名 `digital_bank`，默认端口 `8081`。详细步骤和常见问题见 [`docs/DEPLOY.md`](docs/DEPLOY.md)。
 
+> 配置约定：`application.properties` 里**不再有写死的数据库口令和 JWT 密钥**。
+> `DB_PASSWORD`、`JWT_SECRET` 缺省为空，`app.seed.enabled` 默认 `false`；
+> 只有 `dev`、`demo` 两个 profile 才带本地默认值与演示账号。
+> 生产部署必须显式提供 `DB_PASSWORD` 与至少 32 字节的 `JWT_SECRET`（缺失时会生成临时随机密钥并打 WARN）。
+
 ### 3.3 演示账号
 
-首次启动会自动创建：
+以 `dev` 或 `demo` profile 启动时自动创建：
 
 | 账号 | 密码 | 角色 | 说明 |
 | --- | --- | --- | --- |
 | demo | Bank@2026 | USER | 自带一个余额 10000 元的账户 |
-| admin | Admin@2026 | ADMIN | 可查看、冻结、解冻账户 |
+| admin | Admin@2026 | ADMIN | 可查看全部账户、冻结/解冻账户（可填原因）、查询任意账户流水 |
 
 ---
 
@@ -121,7 +126,18 @@ cd backend/digital-bank
 .\mvnw.cmd test
 ```
 
-最近一次结果：**14 个测试全部通过**（用户 3 个、账户与交易 10 个、启动 1 个）。测试使用 H2 内存数据库，不需要本机 MySQL。
+最近一次结果：**38 个测试全部通过**，`BUILD SUCCESS`。测试使用 H2 内存数据库，不需要本机 MySQL。
+
+| 测试类 | 用例数 | 覆盖内容 |
+| --- | --- | --- |
+| `DigitalBankApplicationTests` | 1 | Spring 容器启动 |
+| `UserServiceTest` | 3 | 注册（BCrypt）、重复用户名、错误密码 |
+| `AccountServiceTest` | 12 | 开户、存取款、转账、风控、冻结/冻结原因、越权、流水 |
+| `TransactionServiceTest` | 13 | 幂等、金额精度、按卡号转账、三条风控规则、流水权限 |
+| `WebApiContractTest` | 8 | 401/403/404/405/400 与统一返回结构 |
+| `ConcurrentWithdrawTest` | 1 | 25 线程并发取款，不超扣、单边账 |
+
+CI：`.github/workflows/backend-ci.yml` 在 push 到 `master` / `yjl` 或提 PR 时执行同一套命令并上传 surefire 报告。
 
 ### 5.2 前端演示数据
 
@@ -141,9 +157,10 @@ node --test tests/demo-api.test.mjs
 | --- | --- |
 | [`docs/API.md`](docs/API.md) | 接口地址、参数、返回示例、错误码 |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | 环境要求、MySQL / demo 部署、打包、常见问题 |
-| [`docs/TEST.md`](docs/TEST.md) | 测试策略、14 个用例、手工测试记录、缺陷记录 |
+| [`docs/TEST.md`](docs/TEST.md) | 测试策略、基本路径法（表 4-1）与等价类划分（表 4-2）、38 个自动化用例、手工测试记录、缺陷记录 |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | 总体架构、模块设计、转账流程、数据库设计 |
 | [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | 需求用例 ↔ 代码 ↔ 测试对照、交付物检查 |
+| [`docs/FRONTEND-ALIGN.md`](docs/FRONTEND-ALIGN.md) | 前端 mock → 真实后端的接口对齐建议（路径、字段、金额单位、角色映射） |
 
 ---
 
@@ -173,13 +190,14 @@ python -m http.server 8090
 │     │  ├─ account/               # 账户模块
 │     │  ├─ transaction/           # 交易模块
 │     │  ├─ risk/                  # 风控模块
-│     │  └─ config/                # 演示数据初始化
-│     ├─ src/main/resources/       # application.properties
+│     │  └─ config/                # 演示数据初始化（仅 dev / demo profile）
+│     ├─ src/main/resources/       # application.properties / application-dev / application-demo
 │     └─ src/test/                 # JUnit 测试
 ├─ frontend/                       # 静态演示页面
-├─ docs/                           # 接口、部署、测试、设计文档
+├─ docs/                           # 接口、部署、测试、设计、前端对齐文档
 ├─ tests/                          # 前端演示数据测试
 ├─ test.http                       # 接口调试脚本
+├─ .github/workflows/              # 前端 CI、后端 CI、Pages 部署
 └─ README.md
 ```
 
@@ -189,7 +207,7 @@ python -m http.server 8090
 
 这些内容不影响核心功能运行，但如果是完整课程提交，建议继续补充：
 
-- 前端演示页还没有直连后端，真实接口目前用 Swagger / `test.http` 演示；
+- 前端演示页还没有直连后端，真实接口目前用 Swagger / `test.http` 演示；改造清单见 [`docs/FRONTEND-ALIGN.md`](docs/FRONTEND-ALIGN.md)；
 - 没有 4 个 Sprint 的迭代计划和回顾记录；
 - 没有答辩用演示截图 / 录屏；
 - 没有 JMeter 性能测试报告，只有手工验证；

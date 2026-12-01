@@ -43,14 +43,36 @@ Authorization: Bearer {{token}}
 POST {{baseUrl}}/api/accounts/open
 Authorization: Bearer {{token}}
 
-### 5. 存款 100 元
+### 5. 存款 100 元（带 requestId，重复执行不会重复入账）
 POST {{baseUrl}}/api/transactions/deposit
 Authorization: Bearer {{token}}
 Content-Type: {{contentType}}
 
 {
   "accountId": {{accountId}},
-  "amount": 100.00
+  "amount": 100.00,
+  "requestId": "demo-deposit-0001"
+}
+
+### 5.1 同一 requestId 再发一次（应回放上次结果，余额不变）
+POST {{baseUrl}}/api/transactions/deposit
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "accountId": {{accountId}},
+  "amount": 100.00,
+  "requestId": "demo-deposit-0001"
+}
+
+### 5.2 金额三位小数（应返回 400：金额最多保留两位小数）
+POST {{baseUrl}}/api/transactions/deposit
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "accountId": {{accountId}},
+  "amount": 100.005
 }
 
 ### 6. 取款 30 元
@@ -87,24 +109,51 @@ Content-Type: {{contentType}}
     client.global.set("testerToken", response.body.data.token);
 %}
 
-### 9. 收款用户开户，并保存账户 ID 到 toAccountId
+### 9. 收款用户开户，并保存账户 ID 与卡号
 # @name testerOpen
 POST {{baseUrl}}/api/accounts/open
 Authorization: Bearer {{testerToken}}
 
 > {%
     client.global.set("toAccountId", response.body.data.id);
+    client.global.set("toAccountNo", response.body.data.accountNo);
 %}
 
-### 10. 转账 200 元（正常）
+### 10. 转账 200 元（按收款账号，正常）
 POST {{baseUrl}}/api/transactions/transfer
 Authorization: Bearer {{token}}
 Content-Type: {{contentType}}
 
 {
   "fromAccountId": {{accountId}},
-  "toAccountId": {{toAccountId}},
-  "amount": 200.00
+  "toAccountNo": "{{toAccountNo}}",
+  "amount": 200.00,
+  "requestId": "demo-transfer-0001",
+  "remark": "六月房租"
+}
+
+### 10.1 同一 requestId 再发一次（应回放，不重复扣款）
+POST {{baseUrl}}/api/transactions/transfer
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "fromAccountId": {{accountId}},
+  "toAccountNo": "{{toAccountNo}}",
+  "amount": 200.00,
+  "requestId": "demo-transfer-0001",
+  "remark": "六月房租"
+}
+
+### 10.2 收款账号不存在（应返回 404）
+POST {{baseUrl}}/api/transactions/transfer
+Authorization: Bearer {{token}}
+Content-Type: {{contentType}}
+
+{
+  "fromAccountId": {{accountId}},
+  "toAccountNo": "6222999999999999",
+  "amount": 10.00
 }
 
 ### 11. 转账 6000 元（应被风控拦截，返回 400）
@@ -140,9 +189,14 @@ Content-Type: {{contentType}}
 GET {{baseUrl}}/api/admin/accounts
 Authorization: Bearer {{adminToken}}
 
-### 15. 冻结收款账户
+### 15. 冻结收款账户（可带冻结原因）
 POST {{baseUrl}}/api/admin/accounts/{{toAccountId}}/freeze
 Authorization: Bearer {{adminToken}}
+Content-Type: {{contentType}}
+
+{
+  "reason": "演示：可疑大额转账"
+}
 
 ### 16. 向冻结账户转账（应失败，返回 400）
 POST {{baseUrl}}/api/transactions/transfer
@@ -165,3 +219,19 @@ Authorization: Bearer {{token}}
 
 ### 19. 不带 Token 访问（应返回 401）
 GET {{baseUrl}}/api/accounts/my
+
+### 20. 访问不存在的接口（应返回 404，而不是 500）
+GET {{baseUrl}}/api/accounts/my/extra
+Authorization: Bearer {{token}}
+
+### 21. 用 GET 调用只支持 POST 的接口（应返回 405）
+GET {{baseUrl}}/api/transactions/deposit
+Authorization: Bearer {{token}}
+
+### 22. 缺少必需参数（应返回 400：缺少必要的请求参数）
+GET {{baseUrl}}/api/transactions
+Authorization: Bearer {{token}}
+
+### 23. 管理员查询他人账户流水（应返回 200，普通用户调用则为 403）
+GET {{baseUrl}}/api/transactions?accountId={{toAccountId}}&page=1&size=10
+Authorization: Bearer {{adminToken}}

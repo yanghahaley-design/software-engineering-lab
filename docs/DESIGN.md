@@ -238,6 +238,8 @@ POST /api/transactions/transfer
 | user_id | BIGINT | 所属用户 |
 | balance | DECIMAL(18,2) | 余额，>= 0 |
 | status | TINYINT | 0 正常，1 冻结 |
+| freeze_reason | VARCHAR(100) | 冻结原因（解冻后清空） |
+| freeze_time | DATETIME | 冻结时间（解冻后清空） |
 
 **t_transaction 流水表**
 
@@ -250,6 +252,16 @@ POST /api/transactions/transfer
 | remark | VARCHAR(255) | 备注 |
 | create_time | DATETIME | 交易时间 |
 
+**t_idempotency 幂等记录表**（本轮新增）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| id | BIGINT | 主键 |
+| idem_key | VARCHAR(128) | 幂等键 `用户ID:requestId`，唯一 |
+| api | VARCHAR(32) | deposit / withdraw / transfer |
+| response_json | VARCHAR(2000) | 首次成功的响应快照，用于回放 |
+| create_time | DATETIME | 记录时间 |
+
 ### 6.2 索引与约束
 
 - `t_user.username` 唯一索引；
@@ -257,7 +269,9 @@ POST /api/transactions/transfer
 - `t_account.user_id` 普通索引 + 外键；
 - `t_transaction(account_id, create_time)` 联合索引，支持按账户查流水；
 - `t_account.balance >= 0` 检查约束；
-- 流水表通过 `account_id` 外键关联账户。
+- 流水表通过 `account_id` 外键关联账户；
+- `t_idempotency.idem_key` 唯一索引，并发重复提交时由数据库保证只有一个请求能落库。
+
 
 完整建表脚本见 [`backend/init.sql`](../backend/init.sql)。
 
@@ -295,14 +309,18 @@ POST /api/transactions/transfer
 | 越权操作 | Service 层校验账户是否属于当前用户 |
 | 管理员接口被普通用户调用 | `requireAdmin` 校验角色 |
 | SQL 注入 | 使用 JPA，不拼接 SQL |
-| 金额精度 | 使用 `BigDecimal`，数据库 `DECIMAL(18,2)` |
-| 并发超扣 | 悲观锁 + 事务 + 余额校验 |
-| 重复提交 | 前端演示层用 requestId 去重；后端依靠余额和事务保证不超扣 |
+| 金额精度 | 使用 `BigDecimal`，数据库 `DECIMAL(18,2)`；入口统一校验最多两位小数，避免库静默四舍五入 |
+| 并发超扣 | 悲观锁（`select ... for update`）+ 事务 + 余额校验；转账按账户 ID 升序加锁避免死锁 |
+| 重复提交 | 后端幂等表 `t_idempotency`（`用户ID:requestId` 唯一），重复请求回放上次响应；并发重复提交返回 409 |
+| 弱口令注册 | 密码 8~30 位且必须同时包含字母和数字，用户名限定字母数字下划线 |
+| 配置泄露 | 数据库口令与 JWT 密钥不再写死默认值：改由环境变量 / `application-local.properties` / dev profile 提供；密钥缺省时启动生成临时随机密钥并告警 |
+| 演示数据误入生产 | `app.seed.enabled` 默认 `false`，只有 `dev`、`demo` profile 才写入 admin / demo |
 
 课程项目仍有两个简化：
 
-1. JWT 密钥有默认值，正式环境应通过 `JWT_SECRET` 环境变量覆盖；
+1. JWT 密钥在本地可用 dev/demo 的默认值，正式环境必须通过 `JWT_SECRET` 环境变量覆盖；
 2. 没有实现 refresh token、黑名单、验证码等企业级功能。
+
 
 ---
 
@@ -332,3 +350,55 @@ POST /api/transactions/transfer
 4. 增加风控规则配置表，而不是写死常量；
 5. 增加 refresh token、登录失败次数限制；
 6. 使用 Testcontainers 或 Docker Compose 做集成测试。
+
+---
+
+## 11. 本轮改造记录（yjl 分支，2026-12）
+
+本节记录在原有实现上做的结构性改动，便于答辩时说明“为什么这样改”。
+
+### 11.1 模块边界：Service 作为唯一出口
+
+设计说明书要求“各模块只能通过 Service 接口互相调用，禁止跨包直接操作对方的 Mapper”。
+改造前有两处违反：
+
+| 位置 | 改造前 | 改造后 |
+| --- | --- | --- |
+| 交易模块 → 账户模块 | `TransactionService` 直接注入 `account.AccountRepository` | 只依赖 `AccountService`（`requireById` / `requireByAccountNo` / `lockForUpdate` / `updateBalance`） |
+| 风控模块 → 交易模块 | `RiskService` 直接注入 `transaction.TransactionRepository` | `risk` 包内声明 `TransferStatsPort` 端口，`transaction.TransferStatsAdapter` 实现，依赖方向 `transaction → risk` |
+
+这样余额的读、写、加锁只有一个入口，后续要做审计日志或分库时改一处即可。
+
+### 11.2 资金接口幂等
+
+- 新增 `t_idempotency`（`idem_key = 用户ID:requestId`，唯一索引）；
+- 请求先 `findReplay`，命中直接回放上次成功的响应；
+- 成功后 `remember` 写一条记录，与资金操作在**同一个事务**内，业务回滚时幂等记录一起回滚；
+- 并发重复提交撞唯一索引 → 409，避免同一笔转账被扣两次。
+
+### 11.3 金额精度
+
+`TransactionService.normalizeAmount` 统一校验：大于 0、`stripTrailingZeros().scale() <= 2`、
+`setScale(2, UNNECESSARY)`。接口层再加 `@Digits(integer = 16, fraction = 2)`。
+修复前 `100.005` 会被 MySQL/H2 的 `DECIMAL(18,2)` 静默四舍五入，导致接口返回值与库内余额不一致。
+
+### 11.4 风控口径
+
+单日累计**只统计 `TRANSFER_OUT`**，取款不计入。改造前 SQL 统计了 `TRANSFER_OUT + WITHDRAW`，
+但取款接口从不调用 `RiskService`，规则与实际行为不对称。
+
+### 11.5 配置与 profile
+
+| 配置项 | 默认 | dev | demo | 生产 |
+| --- | --- | --- | --- | --- |
+| `spring.datasource.password` | 空（必须注入） | `123456` | H2 | 环境变量 |
+| `app.jwt.secret` | 空（启动随机生成并告警） | 课程默认串 | demo 专用串 | `JWT_SECRET` |
+| `app.seed.enabled` | `false` | `true` | `true` | `false` |
+| `spring.jpa.show-sql` | `false` | `true` | `false` | `false` |
+| `spring.jpa.open-in-view` | `false` | `false` | `false` | `false` |
+
+### 11.6 异常与返回
+
+`GlobalExceptionHandler` 补齐：`NoResourceFoundException` → 404、
+`HttpRequestMethodNotSupportedException` → 405、`MissingServletRequestParameterException` → 400、
+`ConstraintViolationException` → 400，未知路径不再被 `Exception` 兜底分支吞成 500。
