@@ -1,7 +1,6 @@
 package com.bank.digital_bank.transaction;
 
 import com.bank.digital_bank.account.Account;
-import com.bank.digital_bank.account.AccountRepository;
 import com.bank.digital_bank.account.AccountService;
 import com.bank.digital_bank.common.BizException;
 import com.bank.digital_bank.common.PageResult;
@@ -38,16 +37,16 @@ public class TransactionService {
     /** 只有管理员可以查看任意账户的流水 */
     private static final String ROLE_ADMIN = "ADMIN";
 
-    private final AccountRepository accountRepository;
+    private final AccountService accountService;
     private final TransactionRepository transactionRepository;
     private final RiskService riskService;
     private final IdempotencyService idempotencyService;
 
-    public TransactionService(AccountRepository accountRepository,
+    public TransactionService(AccountService accountService,
                               TransactionRepository transactionRepository,
                               RiskService riskService,
                               IdempotencyService idempotencyService) {
-        this.accountRepository = accountRepository;
+        this.accountService = accountService;
         this.transactionRepository = transactionRepository;
         this.riskService = riskService;
         this.idempotencyService = idempotencyService;
@@ -71,7 +70,7 @@ public class TransactionService {
 
         BigDecimal newBalance = account.getBalance().add(value);
         account.setBalance(newBalance);
-        accountRepository.save(account);
+        accountService.updateBalance(account, newBalance);
 
         Transaction transaction = saveTransaction(account, "DEPOSIT", value, "存款");
         BalanceResult result = new BalanceResult(transaction.getId(), account.getId(), value, newBalance);
@@ -101,7 +100,7 @@ public class TransactionService {
 
         BigDecimal newBalance = account.getBalance().subtract(value);
         account.setBalance(newBalance);
-        accountRepository.save(account);
+        accountService.updateBalance(account, newBalance);
 
         Transaction transaction = saveTransaction(account, "WITHDRAW", value, "取款");
         BalanceResult result = new BalanceResult(transaction.getId(), account.getId(), value, newBalance);
@@ -181,8 +180,8 @@ public class TransactionService {
         BigDecimal toBalance = toAccount.getBalance().add(value);
         fromAccount.setBalance(fromBalance);
         toAccount.setBalance(toBalance);
-        accountRepository.save(fromAccount);
-        accountRepository.save(toAccount);
+        accountService.updateBalance(fromAccount, fromBalance);
+        accountService.updateBalance(toAccount, toBalance);
 
         String extra = (remark == null || remark.isBlank()) ? "" : "（备注：" + remark.trim() + "）";
         Transaction out = saveTransaction(fromAccount, "TRANSFER_OUT", value,
@@ -201,8 +200,7 @@ public class TransactionService {
      */
     @Transactional(readOnly = true)
     public PageResult<TransactionVO> history(Long accountId, int page, int size, Long userId, String role) {
-        Account account = accountRepository.findById(accountId)
-                .orElseThrow(() -> new BizException(404, "账户不存在"));
+        Account account = accountService.requireById(accountId);
         checkOwner(account, userId, role);
 
         int pageNo = Math.max(page, 1);
@@ -232,9 +230,7 @@ public class TransactionService {
      */
     private Long resolveTargetAccountId(Long toAccountId, String toAccountNo) {
         if (toAccountNo != null && !toAccountNo.isBlank()) {
-            return accountRepository.findByAccountNo(toAccountNo.trim())
-                    .map(Account::getId)
-                    .orElseThrow(() -> new BizException(404, "收款账号不存在"));
+            return accountService.requireByAccountNo(toAccountNo.trim()).getId();
         }
         if (toAccountId == null) {
             throw new BizException("必须填写收款账号（toAccountNo）或收款账户 ID（toAccountId）");
@@ -249,8 +245,7 @@ public class TransactionService {
         if (accountId == null) {
             throw new BizException(label + " ID 不能为空");
         }
-        return accountRepository.findByIdForUpdate(accountId)
-                .orElseThrow(() -> new BizException(404, label + "不存在"));
+        return accountService.lockForUpdate(accountId, label);
     }
 
     /**

@@ -17,7 +17,7 @@ import java.math.BigDecimal;
  * 测试环境（test profile）不会执行本类。
  */
 @Profile("!test")
-@ConditionalOnProperty(prefix = "app.seed", name = "enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "app.seed", name = "enabled", havingValue = "true", matchIfMissing = false)
 @Component
 public class DataInitializer implements CommandLineRunner {
 

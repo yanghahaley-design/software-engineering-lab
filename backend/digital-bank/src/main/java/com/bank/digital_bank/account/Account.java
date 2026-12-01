@@ -14,6 +14,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 /**
  * 银行账户，对应数据库 t_account。
@@ -37,6 +38,14 @@ public class Account {
     /** 0 正常，1 冻结 */
     @Column(nullable = false)
     private Integer status = 0;
+
+    /** 冻结原因，解冻后清空 */
+    @Column(name = "freeze_reason", length = 100)
+    private String freezeReason;
+
+    /** 冻结时间，解冻后清空 */
+    @Column(name = "freeze_time")
+    private LocalDateTime freezeTime;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)

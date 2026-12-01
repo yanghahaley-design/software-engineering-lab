@@ -1,12 +1,15 @@
 package com.bank.digital_bank.account;
 
 import com.bank.digital_bank.account.dto.AccountVO;
+import com.bank.digital_bank.account.dto.FreezeRequest;
 import com.bank.digital_bank.common.BizException;
 import com.bank.digital_bank.common.Result;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -48,11 +51,16 @@ public class AccountController {
         return Result.success(accountService.listAll());
     }
 
+    /**
+     * 冻结账户，可以带一个原因：{"reason":"频繁大额转账"}
+     */
     @PostMapping("/admin/accounts/{id}/freeze")
     public Result<AccountVO> freeze(@PathVariable Long id,
+                                    @Valid @RequestBody(required = false) FreezeRequest request,
                                     @RequestAttribute("role") String role) {
         requireAdmin(role);
-        return Result.success("账户已冻结", accountService.freeze(id));
+        String reason = request == null ? null : request.reason();
+        return Result.success("账户已冻结", accountService.freeze(id, reason));
     }
 
     @PostMapping("/admin/accounts/{id}/unfreeze")

@@ -14,14 +14,18 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     Page<Transaction> findByAccountId(Long accountId, Pageable pageable);
 
     /**
-     * 统计某个时间点之后该账户的转出总额（转账转出 + 取款），用于单日累计风控。
+     * 统计某个时间点之后该账户指定类型的流水总额。
+     *
+     * <p>风控的单日累计只统计转账转出（TRANSFER_OUT），取款不计入，
+     * 口径与 {@code RiskService} 保持一致。</p>
      */
     @Query("select coalesce(sum(t.amount), 0) from Transaction t " +
             "where t.account.id = :accountId " +
-            "and t.type in ('TRANSFER_OUT', 'WITHDRAW') " +
+            "and t.type = :type " +
             "and t.createTime >= :startTime")
-    BigDecimal sumOutAmountSince(@Param("accountId") Long accountId,
-                                 @Param("startTime") LocalDateTime startTime);
+    BigDecimal sumAmountByTypeSince(@Param("accountId") Long accountId,
+                                    @Param("type") String type,
+                                    @Param("startTime") LocalDateTime startTime);
 
     /**
      * 统计某个时间点之后该账户指定类型的流水笔数，用于“1 分钟内最多 5 笔”风控。
