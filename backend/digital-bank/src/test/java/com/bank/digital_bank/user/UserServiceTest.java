@@ -30,26 +30,26 @@ class UserServiceTest {
 
     @Test
     void registerShouldEncryptPasswordAndLoginShouldReturnToken() {
-        UserVO user = userService.register(new RegisterRequest("student01", "123456", "张三"));
+        UserVO user = userService.register(new RegisterRequest("student01", "Student@2026", "张三"));
 
         assertNotNull(user.id());
         assertEquals("USER", user.role());
 
         User saved = userRepository.findByUsername("student01").orElseThrow();
-        assertNotEquals("123456", saved.getPassword());
+        assertNotEquals("Student@2026", saved.getPassword());
         assertTrue(saved.getPassword().startsWith("$2"), "密码应该是 BCrypt 密文");
 
-        LoginResponse login = userService.login(new LoginRequest("student01", "123456"));
+        LoginResponse login = userService.login(new LoginRequest("student01", "Student@2026"));
         assertNotNull(login.token());
         assertEquals("student01", login.user().username());
     }
 
     @Test
     void duplicateUsernameShouldFail() {
-        userService.register(new RegisterRequest("student02", "123456", "李四"));
+        userService.register(new RegisterRequest("student02", "Student@2026", "李四"));
 
         BizException exception = assertThrows(BizException.class,
-                () -> userService.register(new RegisterRequest("student02", "abcdef", "李四")));
+                () -> userService.register(new RegisterRequest("student02", "Abcdefg1", "李四")));
 
         assertEquals(409, exception.getCode());
         assertTrue(exception.getMessage().contains("用户名已存在"));
@@ -57,7 +57,7 @@ class UserServiceTest {
 
     @Test
     void wrongPasswordShouldFail() {
-        userService.register(new RegisterRequest("student03", "123456", "王五"));
+        userService.register(new RegisterRequest("student03", "Student@2026", "王五"));
 
         BizException exception = assertThrows(BizException.class,
                 () -> userService.login(new LoginRequest("student03", "wrong-password")));

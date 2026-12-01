@@ -52,10 +52,10 @@ class AccountServiceTest {
 
     @BeforeEach
     void setUp() {
-        userId = userService.register(new RegisterRequest("alice", "123456", "Alice")).id();
+        userId = userService.register(new RegisterRequest("alice", "Student@2026", "Alice")).id();
         accountId = accountService.openAccount(userId).id();
 
-        otherUserId = userService.register(new RegisterRequest("bob", "123456", "Bob")).id();
+        otherUserId = userService.register(new RegisterRequest("bob", "Student@2026", "Bob")).id();
         otherAccountId = accountService.openAccount(otherUserId).id();
     }
 

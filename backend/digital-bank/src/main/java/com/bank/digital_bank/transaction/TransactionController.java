@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 交易接口：存款、取款、转账、查询流水。
+ * 资金类接口都支持 requestId 幂等键，重复提交只会入账一次。
  */
 @RestController
 @RequestMapping("/api/transactions")
@@ -33,7 +34,7 @@ public class TransactionController {
     public Result<BalanceResult> deposit(@Valid @RequestBody AmountRequest request,
                                          @RequestAttribute("userId") Long userId) {
         BalanceResult result = transactionService.deposit(
-                request.accountId(), request.amount(), userId);
+                request.accountId(), request.amount(), userId, request.requestId());
         return Result.success("存款成功", result);
     }
 
@@ -41,7 +42,7 @@ public class TransactionController {
     public Result<BalanceResult> withdraw(@Valid @RequestBody AmountRequest request,
                                           @RequestAttribute("userId") Long userId) {
         BalanceResult result = transactionService.withdraw(
-                request.accountId(), request.amount(), userId);
+                request.accountId(), request.amount(), userId, request.requestId());
         return Result.success("取款成功", result);
     }
 
@@ -49,19 +50,22 @@ public class TransactionController {
     public Result<TransferResult> transfer(@Valid @RequestBody TransferRequest request,
                                            @RequestAttribute("userId") Long userId) {
         TransferResult result = transactionService.transfer(
-                request.fromAccountId(), request.toAccountId(), request.amount(), userId);
+                request.fromAccountId(), request.toAccountId(), request.toAccountNo(),
+                request.amount(), userId, request.requestId(), request.remark());
         return Result.success("转账成功", result);
     }
 
     /**
      * 示例：GET /api/transactions?accountId=1&page=1&size=10
+     * 管理员可以查询任意账户的流水，普通用户只能查自己的。
      */
     @GetMapping
     public Result<PageResult<TransactionVO>> history(
             @RequestParam Long accountId,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size,
-            @RequestAttribute("userId") Long userId) {
-        return Result.success(transactionService.history(accountId, page, size, userId));
+            @RequestAttribute("userId") Long userId,
+            @RequestAttribute("role") String role) {
+        return Result.success(transactionService.history(accountId, page, size, userId, role));
     }
 }

@@ -28,11 +28,19 @@ public class UserService {
         this.jwtUtil = jwtUtil;
     }
 
+    /** 密码强度规则：8-30 位，且同时包含字母和数字 */
+    private static final java.util.regex.Pattern PASSWORD_PATTERN =
+            java.util.regex.Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d).{8,30}$");
+
     /**
      * 注册普通用户。密码使用 BCrypt 加密后再存库。
+     * 密码强度在 DTO 上已经校验一次，这里再校验一次，保证直接调用 Service 时同样安全。
      */
     @Transactional
     public UserVO register(RegisterRequest request) {
+        if (request.password() == null || !PASSWORD_PATTERN.matcher(request.password()).matches()) {
+            throw new BizException("密码需 8-30 位，且同时包含字母和数字");
+        }
         if (userRepository.existsByUsername(request.username())) {
             throw new BizException(409, "用户名已存在，请换一个");
         }
