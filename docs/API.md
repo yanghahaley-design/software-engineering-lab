@@ -389,3 +389,31 @@ DB_USERNAME=root DB_PASSWORD=*** JWT_SECRET=至少32字符的随机串 java -jar
 `JWT_SECRET` 默认空（为空时启动生成临时随机密钥并打 WARN），`app.seed.enabled` 默认 `false`，
 不会把演示账号带进正式环境。
 
+---
+
+## 6. 前端兼容层接口
+
+`frontend/` 里的页面是另一套契约（小写路径、金额用“分”、成功体不包 `{code,message,data}`）。
+为了让前端不改一行代码就能连后端，`compat/` 包提供下面这组接口，**返回结构与前端 `demo-api.js` 完全一致**：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/login` | 登录，返回 `{token, user:{id,username,displayName,role,customerNo,riskTier}}`，无需 Token |
+| GET | `/api/session` | 当前登录用户（结构同上，无 token 字段） |
+| GET | `/api/accounts` | `{accounts:[{id,accountNo,accountName,accountType,currency,balanceCents,availableBalanceCents,status,...}]}` |
+| GET | `/api/transactions?limit=100` | 不含 `accountId` 时按 limit 汇总本人（管理员为全部）交易 |
+| POST | `/api/transactions` | 统一入口：`{requestId,type,accountId,amountCents,note,targetAccountNo?,externalBankCode?}` |
+| GET | `/api/ledger?limit=100` | 明细 `{entries:[{id,accountId,accountNo,direction,amountCents,balanceAfterCents,description,createdAt}]}` |
+| GET | `/api/admin/transactions?limit=100` | 管理员全量交易（普通用户 403） |
+| POST | `/api/admin/transactions/{id}/review` | 人工复核，演示环境未开启复核 → 409 |
+
+约定：
+
+1. 金额一律用“分”的整数（`amountCents`），后端内部仍是 `BigDecimal` 元，换算在 `compat/LegacyMapper` 一处完成；
+2. 错误体是 `{"error":{"code":"409","message":"..."}}`，`code` 为字符串，与前端 `payload.error?.code` 对齐；
+3. `type` 支持 `DEPOSIT`、`WITHDRAW`、`TRANSFER_INTERNAL`；`TRANSFER_EXTERNAL` 暂返回 400；
+4. 幂等沿用 `requestId`：同一用户重复提交只入账一次；
+5. `GET /api/transactions` 带 `accountId` 时仍走原来的分页接口（两套接口用 `params` 条件区分，不冲突）。
+
+静态页托管：`dev`/`demo` profile 下 `app.web.frontend-dir=file:../../frontend/`，
+访问 `http://localhost:8081/` 即可打开前端页面，同源请求不会再触发跨域。

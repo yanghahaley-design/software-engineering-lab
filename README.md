@@ -126,7 +126,7 @@ cd backend/digital-bank
 .\mvnw.cmd test
 ```
 
-最近一次结果：**38 个测试全部通过**，`BUILD SUCCESS`。测试使用 H2 内存数据库，不需要本机 MySQL。
+最近一次结果：**45 个测试全部通过**，`BUILD SUCCESS`。测试使用 H2 内存数据库，不需要本机 MySQL。
 
 | 测试类 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ node --test tests/demo-api.test.mjs
 | --- | --- |
 | [`docs/API.md`](docs/API.md) | 接口地址、参数、返回示例、错误码 |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | 环境要求、MySQL / demo 部署、打包、常见问题 |
-| [`docs/TEST.md`](docs/TEST.md) | 测试策略、基本路径法（表 4-1）与等价类划分（表 4-2）、38 个自动化用例、手工测试记录、缺陷记录 |
+| [`docs/TEST.md`](docs/TEST.md) | 测试策略、基本路径法（表 4-1）与等价类划分（表 4-2）、45 个自动化用例、手工测试记录、缺陷记录 |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | 总体架构、模块设计、转账流程、数据库设计 |
 | [`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) | 需求用例 ↔ 代码 ↔ 测试对照、交付物检查 |
 | [`docs/FRONTEND-ALIGN.md`](docs/FRONTEND-ALIGN.md) | 前端 mock → 真实后端的接口对齐建议（路径、字段、金额单位、角色映射） |

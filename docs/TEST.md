@@ -89,7 +89,7 @@ CI：`.github/workflows/backend-ci.yml`，push 到 `master`/`yjl` 或提 PR 时�
 ### 4.2 最近一次执行结果
 
 ```
-Tests run: 38, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 45, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
@@ -100,8 +100,9 @@ BUILD SUCCESS
 | `AccountServiceTest` | 12 | 开户、存取款、转账、风控、冻结/冻结原因、越权、流水 |
 | `TransactionServiceTest` | 13 | 幂等、金额精度、按账号转账、三条风控规则、流水权限 |
 | `WebApiContractTest` | 8 | 401/403/404/405/400 与统一返回结构 |
+| `LegacyApiContractTest` | 7 | 前端兼容层（`/api/login`、`/api/accounts`、统一入口交易、明细） |
 | `ConcurrentWithdrawTest` | 1 | 25 线程并发取款，不超扣、不丢钱 |
-| 合计 | 38 | 全部通过 |
+| 合计 | 45 | 全部通过 |
 
 ### 4.3 用例明细（接口契约与并发）
 
@@ -111,11 +112,18 @@ BUILD SUCCESS
 | IT-W02 | `invalidTokenShouldReturn401` | Token 非法 | 401 | 通过 |
 | IT-W03 | `unknownPathShouldReturn404` | 访问 `/api/nope` | 404（修复前是 500，见 BUG-06） | 通过 |
 | IT-W04 | `wrongMethodShouldReturn405` | 用 GET 调 `/api/transactions/deposit` | 405 | 通过 |
-| IT-W05 | `missingParameterShouldReturn400` | `GET /api/transactions` 不带 accountId | 400“缺少必要的请求参数” | 通过 |
+| IT-W05 | `missingParameterShouldReturn400` | `GET /api/transactions?accountId=abc` | 400 且提示“参数格式错误” | 通过 |
 | IT-W06 | `validationErrorShouldReturn400` | 存款金额 100.005 | 400 | 通过 |
 | IT-W07 | `nonAdminShouldReturn403` | 普通用户访问 `/api/admin/accounts` | 403 | 通过 |
 | IT-W08 | `adminShouldPassInterceptor` | 管理员访问 `/api/admin/accounts` | 200 | 通过 |
 | IT-C01 | `concurrentWithdrawShouldNotOverdraw` | 余额 10000，25 线程各取 500 | 成功次数 ≤ 20，余额 ≥ 0，余额 + 成功取款总额 = 10000 | 通过 |
+| IT-L01 | `loginShouldReturnFrontendSession` | 前端登录 `POST /api/login` | 200，返回 token、`role=CUSTOMER`、`displayName`、`customerNo` | 通过 |
+| IT-L02 | `loginWithWrongPasswordShouldReturnErrorBody` | 密码错误 | 401，体为 `{"error":{"code","message"}}`，不含 `data` | 通过 |
+| IT-L03 | `accountsShouldUseCents` | `GET /api/accounts` | `balanceCents=1000000`、`status=ACTIVE` | 通过 |
+| IT-L04 | `unifiedTransactionEndpointShouldDeposit` | `POST /api/transactions` 存款 12345 分 | 200，余额变为 1012345 分 | 通过 |
+| IT-L05 | `transferToUnknownAccountShouldReturn404` | 转账收款账号不存在 | 404 且提示“收款账号不存在” | 通过 |
+| IT-L06 | `ledgerShouldExposeBalanceAfter` | `GET /api/ledger` | `direction=CREDIT`，`balanceAfterCents` 与账户余额一致 | 通过 |
+| IT-L07 | `missingTokenShouldBeRejected` | 不带 Token 调 `/api/accounts` | 401 | 通过 |
 
 ---
 
@@ -216,7 +224,7 @@ BUILD SUCCESS
 
 ## 9. 测试结论
 
-- 后端 38 个自动化用例全部通过（组件 28 + 接口契约 8 + 并发 1 + 冒烟 1）；
+- 后端 45 个自动化用例全部通过（组件 28 + 兼容层 7 + 接口契约 8 + 并发 1 + 冒烟 1）；
 - 前端演示数据测试 3 个全部通过（`node --test tests/demo-api.test.mjs`）；
 - 需求中的注册、登录、开户、存款、取款、转账、流水查询、冻结账户均有对应用例；
 - 事务一致性、并发不超扣、幂等、金额精度、权限、风控三道规则均验证通过；

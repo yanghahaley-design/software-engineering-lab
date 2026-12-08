@@ -59,7 +59,11 @@ public class TransactionController {
      * 示例：GET /api/transactions?accountId=1&page=1&size=10
      * 管理员可以查询任意账户的流水，普通用户只能查自己的。
      */
-    @GetMapping
+    /**
+     * 带 accountId 时走这里（标准分页查询）。
+     * 不带 accountId 的 GET /api/transactions 交给前端兼容层 LegacyApiController（params 条件区分，避免映射冲突）。
+     */
+    @GetMapping(params = "accountId")
     public Result<PageResult<TransactionVO>> history(
             @RequestParam Long accountId,
             @RequestParam(defaultValue = "1") int page,

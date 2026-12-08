@@ -97,14 +97,16 @@ class WebApiContractTest {
     }
 
     @Test
-    @DisplayName("IT-W05 缺少必需参数：400")
+    @DisplayName("IT-W05 参数类型不合法：400")
     void missingParameterShouldReturn400() throws Exception {
-        MvcResult result = mockMvc.perform(get("/api/transactions")
+        // 不带 accountId 的 GET /api/transactions 已交给前端兼容层（params 条件区分），
+        // 这里用“accountId 不是数字”覆盖参数转换失败 → 400 的分支。
+        MvcResult result = mockMvc.perform(get("/api/transactions?accountId=abc")
                 .header("Authorization", userToken())).andReturn();
 
         assertTrue(result.getResponse().getStatus() == 400);
         assertTrue(body(result).contains("\"code\":400"));
-        assertTrue(body(result).contains("缺少必要的请求参数"));
+        assertTrue(body(result).contains("参数格式错误"));
     }
 
     @Test

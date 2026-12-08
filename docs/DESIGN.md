@@ -402,3 +402,25 @@ POST /api/transactions/transfer
 `GlobalExceptionHandler` 补齐：`NoResourceFoundException` → 404、
 `HttpRequestMethodNotSupportedException` → 405、`MissingServletRequestParameterException` → 400、
 `ConstraintViolationException` → 400，未知路径不再被 `Exception` 兜底分支吞成 500。
+
+### 11.7 前端兼容层（BFF）
+
+前端 `frontend/` 是更早完成的一套静态页，接口、金额单位（“分”）、错误体与后端都不同。
+为了不改前端也能联调（也避免演示时前后端各跑一套 mock），后端新增 `compat/` 包：
+
+```
+com.bank.digital_bank.compat
+├── LegacyApiController    // 前端契约的 REST 入口
+├── LegacyExceptionHandler // 该控制器专属的错误包装 {"error":{"code","message"}}
+├── LegacyMapper           // 元 <-> 分、状态、角色、交易类型的双向映射都在这里
+└── dto/LegacyDtos         // 前端契约的 DTO（一条 record 一种体）
+```
+
+设计取舍：
+
+1. **不侵入核心接口**：`/api/accounts/my`、`/api/transactions/deposit` 等原有接口保持不变，
+   答辩演示的原型接口与前端页面用的接口互不影响；
+2. **转换只在一处**：金额、状态、类型映射全部集中在 `LegacyMapper`，不散落在 controller；
+3. **冲突用条件区分**：`GET /api/transactions` 带 `accountId` 走分页接口，不带则走兼容层的列表接口；
+4. **错误体由 `@RestControllerAdvice(assignableTypes = …)` 限定作用范围**，不会影响统一返回结构 `{code,message,data}`；
+5. 生产环境把 `app.web.frontend-dir` 留空，静态页交给 Nginx，兼容层仍可保留（或按需关闭）。
