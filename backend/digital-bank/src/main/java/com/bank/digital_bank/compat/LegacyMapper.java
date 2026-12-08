@@ -102,7 +102,7 @@ public final class LegacyMapper {
         boolean credit = "DEPOSIT".equals(backendType) || "TRANSFER_IN".equals(backendType);
         String frontType = switch (backendType) {
             case "WITHDRAW" -> TYPE_WITHDRAW;
-            case "TRANSFER_OUT", "TRANSFER_IN" -> TYPE_TRANSFER_INTERNAL;
+            case "TRANSFER_OUT" -> TYPE_TRANSFER_INTERNAL;
             default -> TYPE_DEPOSIT;
         };
         String note = tx.remark() == null || tx.remark().isBlank() ? defaultNote(backendType) : tx.remark();
